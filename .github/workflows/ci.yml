@@ -24,3 +24,5 @@ jobs:
       - run: uv run --locked ruff check .
       - run: uv run --locked ruff format --check .
       - run: uv run --locked pytest -q
+      # Build only. Nothing is pushed.
+      - run: docker build --tag agent-research:ci .

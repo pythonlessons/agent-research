@@ -39,3 +39,20 @@ max_fetches = 30
 page_tokens = 20000
 max_tokens = 64000
 timeout_seconds = 3600
+
+# The job API. The variable RESEARCH_DATA_DIR wins over data_dir. The container image sets it to /data.
+[server]
+# data_dir = "data"
+workers = 2
+# The request and result content of a finished job is removed after this time.
+retention_days = 30
+
+# One table for each client of the API. Without a caller, each request gets HTTP 401.
+# `python -m agent_research.cli token` prints a new token and its token_sha256 line. The file holds no token.
+# [callers.example]
+# token_sha256 = "PASTE_THE_HASH_FROM_THE_TOKEN_COMMAND"
+# profiles = ["main"]
+# models = ["claude-sonnet-5-6"]
+# monthly_usd_cap = 50.00
+# max_usd_per_job = 3.00
+# requests_per_minute = 60

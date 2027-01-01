@@ -15,8 +15,8 @@ SCHEMA = {
         "fixed": {"const": "yes"},
         "choice": {"enum": ["a", "b"]},
         "either": {"anyOf": [{"type": "string"}, {"type": "null"}]},
-        "both": {"allOf": [{"type": "string"}, {"pattern": "^x"}]},
-        "code": {"type": "string", "pattern": "^a$"},
+        "both": {"allOf": [{"type": "string"}, {"enum": ["xy"]}]},
+        "code": {"type": "string", "const": "a"},
         "tags": {"type": "array", "items": {"type": "string"}},
         "named": {"$ref": "#/definitions/flag"},
         "totals": {"type": "object", "additionalProperties": {"type": "number"}},
@@ -54,8 +54,8 @@ def test_answer_that_holds_every_keyword_passes(run):
         ({"fixed": "no"}, "const"),
         ({"choice": "c"}, "enum"),
         ({"either": 1}, "anyOf"),
-        ({"both": "yx"}, "pattern"),
-        ({"code": "b"}, "pattern"),
+        ({"both": "yx"}, "enum"),
+        ({"code": "b"}, "const"),
         ({"tags": ["t", 2]}, "type"),
         ({"named": True}, "const"),
         ({"totals": {"any": "1"}}, "type"),
@@ -111,6 +111,24 @@ def test_reference_that_the_validator_reads_differently_is_refused(job_data, con
 
 def test_unused_definition_follows_the_same_rules(job_data, config):
     refusal(job_data, config, {"type": "string", "$defs": {"a": {"minimum": 1}}})
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"type": "string", "pattern": "^a$"},
+        {"type": "object", "properties": {"a": {"type": "string", "pattern": "(a+)+$"}}},
+        {"type": "string", "$defs": {"a": {"pattern": "a"}}},
+        {"type": "object", "patternProperties": {"a": {"type": "string"}}},
+    ],
+)
+def test_regex_keyword_is_refused(job_data, config, schema):
+    assert "unsupported keyword" in refusal(job_data, config, schema)
+
+
+def test_property_with_the_name_pattern_passes(run):
+    schema = {"type": "object", "properties": {"pattern": {"type": "string"}}}
+    assert run_schema(run, {"pattern": "x"}, schema).status is Status.SUCCEEDED
 
 
 def test_refusal_holds_no_text_of_the_schema(job_data, config):

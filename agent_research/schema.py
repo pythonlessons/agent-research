@@ -11,7 +11,6 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError as MetaSchemaError
 
 # With each `$ref` expanded.
-# The size limits bound `$ref` expansion only. They do not bound the time of a `pattern` regex.
 MAX_SCHEMA_NODES = 2_000
 MAX_SCHEMA_DEPTH = 32
 
@@ -31,7 +30,6 @@ _KEYWORDS = _ANNOTATIONS | {
     "$defs",
     "definitions",
     "minItems",
-    "pattern",
 }
 # The validator decodes `~`, `%` and `/` in a reference and drops tabs and line breaks, so a name holds none of them.
 _REF = re.compile(r"#/(\$defs|definitions)/([A-Za-z0-9_.-]+)")
