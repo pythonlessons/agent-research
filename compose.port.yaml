@@ -1,0 +1,6 @@
+# Optional. It publishes the API on the loopback address of the host only.
+# Use: docker compose -f compose.yaml -f compose.port.yaml up -d
+services:
+  research:
+    ports:
+      - "127.0.0.1:${RESEARCH_PORT:-8000}:8000"

@@ -1,10 +1,16 @@
 # Architecture
 
-One Python package, `agent_research`, and one command.
+One Python package, `agent_research`, with the commands `run`, `serve` and `token`.
 
 | Module | Responsibility |
 |---|---|
-| `cli.py` | Read the files, refuse a bad job, handle stop signals, write the result file |
+| `cli.py` | The commands. `run` reads the files, handles stop signals and writes the result file |
+| `server.py` | One uvicorn process. A stop signal stops the intake of jobs at once |
+| `api.py` | HTTP only: routes, body read limit, error replies |
+| `service.py` | The rules of the job API: `authenticate`, `submit`, `get`, `cancel`, purge, restart |
+| `runner.py` | Bounded thread pool that runs queued jobs and records their outcome |
+| `store.py` | SQLite (WAL) and the data directory lock. The only module with SQL |
+| `auth.py` | Caller tokens and the request rate |
 | `config.py` | Load the TOML configuration |
 | `models.py` | The job request, the job result and the refusal error |
 | `loop.py` | Prepare and run one job: tool loop, continuations, retries, run cap |
@@ -19,10 +25,19 @@ One Python package, `agent_research`, and one command.
 2. `run_job` sends requests until the model ends its turn or a check stops the job.
 3. `run_job` returns a `JobResult` for every status.
 
+## Job API flow
+
+1. `authenticate(token)` returns the caller name and counts the request.
+2. `submit` parses the request, returns the job of a known key, checks the caller rules and calls `prepare_job`.
+3. `Store.reserve` checks the key and the monthly cap and inserts the job in one write transaction.
+4. `Runner` claims a queued job, calls `run_job` and charges the caller.
+5. At the start, a job that is still `running` becomes `interrupted`.
+
 ## Interfaces for later phases
 
 - `prepare_job(request, config, *, env, resolve)` returns a `PreparedJob`.
 - `run_job(job, *, hooks, transport, sleep, clock)` returns a `JobResult`.
 - `Hooks(cancel, interrupted, progress)` holds the callables of the caller. `progress` gets `Progress(requests, searches, fetches, cost_usd)`.
+- `Service.authenticate(token)`, `submit(caller, idempotency_key, payload)`, `get(caller, job_id)` and `cancel(caller, job_id)` are the only calls that a transport needs. They raise `ServiceError` with a `code`.
 
-A later phase adds a FastAPI job API, SQLite and MCP in one process.
+A later phase adds MCP in the same process. It calls the same `Service` object.

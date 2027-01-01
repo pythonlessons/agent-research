@@ -5,9 +5,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
-from .models import JobRefusedError, Limits, Strict, describe_validation
+from .models import JobRefusedError, JobRequest, Limits, Strict, describe_validation
 
 Money = Annotated[Decimal, Field(ge=0)]
 
@@ -28,12 +28,40 @@ class Price(Strict):
     headroom_usd: Annotated[Decimal, Field(gt=0)]
 
 
+class Caller(Strict):
+    """One client of the job API. `token_sha256` is the SHA-256 of its token, so the file holds no token."""
+
+    token_sha256: Annotated[str, Field(pattern=r"\A[0-9a-f]{64}\z")]
+    profiles: list[str]
+    models: list[str]
+    monthly_usd_cap: Money
+    max_usd_per_job: Annotated[Decimal, Field(gt=0)]
+    requests_per_minute: Annotated[int, Field(ge=1)]
+
+    def allows(self, request: JobRequest) -> bool:
+        return request.profile in self.profiles and request.model in self.models
+
+
+class Server(Strict):
+    data_dir: Annotated[str, Field(min_length=1)] | None = None
+    workers: Annotated[int, Field(ge=1, le=32)] = 2
+    retention_days: Annotated[int, Field(ge=1, le=3650)] = 30
+
+
 class Config(Strict):
     profiles: dict[str, Profile]
     prices: dict[str, Price]
     defaults: Limits
     # The highest limits that a job can ask for.
     maximums: Limits
+    callers: dict[str, Caller] = {}
+    server: Server = Server()
+
+    @model_validator(mode="after")
+    def _one_token_for_each_caller(self):
+        if len({caller.token_sha256 for caller in self.callers.values()}) != len(self.callers):
+            raise ValueError("Two callers have the same token_sha256.")
+        return self
 
 
 def load_config(path: Path) -> Config:

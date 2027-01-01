@@ -5,11 +5,12 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, PlainSerializer, ValidationError, field_serializer
 
 UseCount = Annotated[int, Field(ge=0, le=1000)]
 TokenCount = Annotated[int, Field(ge=1, le=10_000_000)]
 Seconds = Annotated[int, Field(ge=1, le=86_400)]
+PlainDecimal = Annotated[Decimal, PlainSerializer(lambda value: f"{value:f}", return_type=str)]
 
 
 class JobRefusedError(Exception):
@@ -110,6 +111,40 @@ class JobResult(Strict):
     @field_serializer("cost_usd")
     def _plain_decimal(self, value: Decimal) -> str:
         return f"{value:f}"
+
+
+class JobStatus(StrEnum):
+    """The status of a job of the job API. The final values are those of `Status`."""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    BUDGET_EXCEEDED = "budget_exceeded"
+    INTERRUPTED = "interrupted"
+
+
+class JobProgress(Strict):
+    requests: int
+    searches: int
+    fetches: int
+    cost_usd: PlainDecimal
+
+
+class JobView(Strict):
+    """One job as its caller sees it. `cost_usd` is the amount charged to the caller so far."""
+
+    id: str
+    status: JobStatus
+    scope: str | None
+    created_at: str
+    started_at: str | None
+    finished_at: str | None
+    progress: JobProgress
+    cost_usd: PlainDecimal
+    result: JobResult | None
+    error: JobError | None
 
 
 @dataclass(frozen=True, slots=True)

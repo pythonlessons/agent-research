@@ -1,10 +1,8 @@
 # agent-research
 
-agent-research runs one Claude web research job from a command. A job file holds the input. The command writes a result file.
+agent-research runs Claude web research jobs. It has an HTTP job API, and a command that runs one job from a file.
 
 A caller writes the instructions and the output schema. Only the service keeps the provider key. No prompt is built into the service.
-
-This first version has no HTTP server, no authentication and no database.
 
 ## Quick start
 
@@ -30,6 +28,94 @@ A small `job.json`:
 }
 ```
 
+## Job API
+
+Start the API on the loopback address:
+
+```bash
+uv run python -m agent_research.cli token
+uv run python -m agent_research.cli serve --config config.toml
+```
+
+`token` prints a new token and its `token_sha256` line, one time. Put the line into a `[callers.<name>]` table of the configuration. Give the token to the caller. `serve` needs `server.data_dir` in the configuration, or the variable `RESEARCH_DATA_DIR`. The options are `--host` (default `127.0.0.1`) and `--port` (default `8000`).
+
+The service speaks plain HTTP. Do not publish it without TLS. For containers, see [docs/deploy-home.md](docs/deploy-home.md) and [docs/deploy-public-server.md](docs/deploy-public-server.md).
+
+### Endpoints
+
+Each endpoint but `/healthz` needs `Authorization: Bearer <token>`.
+
+| Endpoint | Reply |
+|---|---|
+| `GET /healthz` | 200 `{"status":"ok"}` |
+| `POST /v1/jobs` | 202 `{"id","status"}` for a new job, 200 for a repeat |
+| `GET /v1/jobs/{id}` | 200 with the job view |
+| `POST /v1/jobs/{id}/cancel` | 200 with the job view |
+
+`POST /v1/jobs` also needs the header `Idempotency-Key`, which holds 1 to 200 printable ASCII characters. The body is a job request. A caller gets one job for each key. The same key with the same body gives the first job. The same key with another body gives 409. Two bodies are the same when they hold the same request. Key order, spacing and a default value that is written out make no difference.
+
+A caller sees only its own jobs. A job of another caller gives 404, like an unknown id.
+
+### Job view
+
+| Field | Meaning |
+|---|---|
+| `id` | A UUID |
+| `status` | `queued`, `running`, `succeeded`, `failed`, `cancelled`, `budget_exceeded` or `interrupted` |
+| `scope` | The `scope` of the request, or null |
+| `created_at`, `started_at`, `finished_at` | RFC 3339 UTC, or null |
+| `progress` | `{requests, searches, fetches, cost_usd}`, updated after each provider request |
+| `cost_usd` | The amount charged to the caller so far, as a decimal string |
+| `result` | The result of the next sections, or null |
+| `error` | `{code, message}`, or null |
+
+### Cancel
+
+A queued job that is cancelled never starts. A running job stops before its next provider request. If the current request ends the job, the job keeps its normal status. A cancel of a finished job changes nothing.
+
+### Errors
+
+An error has the body `{"error":{"code","message"}}`.
+
+| HTTP | Code | Cause |
+|---|---|---|
+| 401 | `unauthorized` | No token, or an unknown token |
+| 402 | `monthly_cap` | The job would pass the monthly cap of the caller |
+| 403 | `not_allowed` | The caller cannot use this profile or model |
+| 404 | `not_found` | An unknown job, a job of another caller, or an unknown path |
+| 405 | `method_not_allowed` | The path does not accept this method |
+| 409 | `idempotency_conflict` | The key belongs to a job with another body |
+| 413 | `body_too_large` | The body is above 1 MiB |
+| 422 | `invalid_request`, `over_maximum`, `unknown_price`, `bad_schema` | The request is not valid, or `max_usd` or a limit is too high |
+| 429 | `rate_limited` | Too many requests. `Retry-After` gives the seconds to wait |
+| 500 | `internal_error` | An unexpected error |
+| 503 | `service_unavailable` | The server configuration cannot run the job, for example a key is missing |
+| 503 | `shutting_down` | The service stops and takes no new job |
+
+### Money
+
+Each caller has `max_usd_per_job` and `monthly_usd_cap`. The service accepts a job when this sum is not above the monthly cap:
+
+- The charged cost of the jobs of the caller that finished in the current UTC month.
+- `max_usd` of each queued or running job of the caller.
+- `max_usd` of the new job.
+
+The check and the reservation run in one database write transaction. A finished job is charged its real cost, which can be above `max_usd` (see the limits of the cost cap). An interrupted job, and a job that crashed, are charged the saved cost plus `headroom_usd` of the model.
+
+### Stop and restart
+
+- On SIGTERM or SIGINT, the service takes no new job and starts no queued job. Running jobs finish.
+- A queued job stays queued. It runs after the next start.
+- If the process stopped inside a job, the next start marks that job `interrupted`. The job never runs again.
+- A queued job of a caller that the configuration no longer allows fails with `not_allowed`.
+- One data directory has one process. A second process does not start.
+
+### Retention and logs
+
+The service removes the request, the scope and the result of a finished job after `server.retention_days` days (default 30). It does this at the start and then each hour. The id, caller, status, cost, times, error and idempotency key stay.
+
+Logs hold job ids, caller names, counts, lengths, statuses, costs and error codes. They hold no input, instructions, output, page text, token or key. The service writes no access log.
+
 ## Configuration
 
 The configuration is a TOML file with no secret in it. See `config.example.toml`.
@@ -40,6 +126,10 @@ The configuration is a TOML file with no secret in it. See `config.example.toml`
 | `prices.<model>` | `input`, `output`, `cache_write`, `cache_read` (USD per million tokens), `search_usd`, `headroom_usd` |
 | `defaults` | `max_searches`, `max_fetches`, `page_tokens`, `max_tokens`, `timeout_seconds` |
 | `maximums` | The same five fields. A job that asks for more gets a refusal and no provider call |
+| `server` | `data_dir`, `workers` (jobs at the same time, default 2, at most 32), `retention_days` (default 30) |
+| `callers.<name>` | `token_sha256`, `profiles`, `models`, `monthly_usd_cap`, `max_usd_per_job`, `requests_per_minute` |
+
+Each field of a caller is required. Two callers cannot have the same token. `requests_per_minute` counts each request of the caller in the last 60 seconds, also a read. A refused request does not count, and a restart clears the count.
 
 The base URL must use https. Its host must resolve to public addresses only. The service follows no redirect. It ignores the proxy variables of the environment.
 
@@ -56,11 +146,11 @@ The base URL must use https. Its host must resolve to public addresses only. The
 | `effort` | no | `low`, `medium` or `high` |
 | `limits` | no | Any field of `defaults`. A limit of 0 for searches or fetches removes that tool |
 | `blocked_domains` | no | Domains that the web tools must not use |
-| `scope` | no | An opaque string. This version does not use it |
+| `scope` | no | An opaque string. The job API stores it and returns it in the job view |
 
-The command rejects an unknown field.
+The service rejects an unknown field.
 
-`output_schema` supports these keywords: `type`, `properties`, `required`, `additionalProperties`, `items`, `minItems`, `enum`, `const`, `anyOf`, `allOf`, `$ref`, `$defs`, `definitions` and `pattern`. It also accepts `title`, `description`, `default`, `examples`, `format` and `$schema`, which assert nothing. The command refuses another keyword and a recursive schema before any call. Only the root can hold `$schema`. With each `$ref` expanded, a schema can hold at most 2000 subschemas and 32 levels. A `$ref` name holds only letters, digits, `_`, `.` and `-`. A `pattern` follows the Python `re` rules. For example, `^a$` also accepts `a` with one line break after it. The provider can refuse more than this, for example an object without `"additionalProperties": false`.
+`output_schema` supports these keywords: `type`, `properties`, `required`, `additionalProperties`, `items`, `minItems`, `enum`, `const`, `anyOf`, `allOf`, `$ref`, `$defs` and `definitions`. It also accepts `title`, `description`, `default`, `examples`, `format` and `$schema`, which assert nothing. The service refuses another keyword and a recursive schema before any call. Only the root can hold `$schema`. With each `$ref` expanded, a schema can hold at most 2000 subschemas and 32 levels. A `$ref` name holds only letters, digits, `_`, `.` and `-`. It refuses `pattern`, because a hostile regex can run for a very long time after a paid request. The provider can refuse more than this, for example an object without `"additionalProperties": false`.
 
 ## Result
 
@@ -82,7 +172,7 @@ Without a schema, `output` is the text that follows the last tool block.
 
 Error codes: `auth_error`, `permission_error`, `not_found`, `request_too_large`, `invalid_request`, `rate_limited`, `provider_error`, `redirect_refused`, `network_error`, `network_timeout`, `invalid_stream`, `timeout`, `refusal`, `max_tokens`, `unexpected_stop_reason`, `too_many_continuations`, `no_output`, `invalid_output`, `schema_violation`, `budget_exceeded`, `cancelled`, `interrupted` and `internal_error`.
 
-## Command
+## The `run` command
 
 | Exit status | Meaning |
 |---|---|

@@ -11,10 +11,17 @@
 7. The service checks the run cap before each provider request. A model with no price is refused.
 8. A job with a limit above `maximums` is refused before any call.
 
+9. Each read and change of a job is scoped to its caller. A foreign job answers like an unknown one.
+10. The monthly cap check and the reservation run in one `BEGIN IMMEDIATE` transaction.
+11. A job that was `running` when the process stopped never runs again.
+12. The configuration holds only the SHA-256 of a caller token.
+
 ## Major
 
 - The SDK retries nothing (`max_retries=0`). `loop.py` owns each retry, and each retry has a bound.
 - Money is `Decimal`.
+- One process and one uvicorn worker own the data directory.
+- Rules of the job API live in `service.py`. Route handlers hold no rule.
 - Page text is untrusted data.
 - Tests make no paid call.
 - The field names of the job request and the job result are a contract.

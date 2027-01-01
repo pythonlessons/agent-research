@@ -1,0 +1,6 @@
+# Send only what the image needs, so that no env file or config file enters the build.
+*
+!pyproject.toml
+!uv.lock
+!agent_research
+**/__pycache__

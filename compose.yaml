@@ -1,0 +1,33 @@
+name: agent-research
+
+services:
+  research:
+    build: .
+    image: agent-research:local
+    restart: unless-stopped
+    # Running jobs finish before the container stops. A job that needs longer becomes `interrupted`.
+    stop_grace_period: 20m
+    mem_limit: 1g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    env_file:
+      - ${RESEARCH_ENV_FILE:?Set RESEARCH_ENV_FILE to the path of the env file}
+    volumes:
+      - type: bind
+        source: ${RESEARCH_CONFIG_FILE:?Set RESEARCH_CONFIG_FILE to the path of config.toml}
+        target: /etc/agent-research/config.toml
+        read_only: true
+        bind:
+          create_host_path: false
+      - research-data:/data
+    networks:
+      shared:
+        aliases: [research-api]
+
+networks:
+  shared:
+    external: true
+    name: ${RESEARCH_NETWORK:?Set RESEARCH_NETWORK to the name of an existing Docker network}
+
+volumes:
+  research-data:
