@@ -1,0 +1,12 @@
+.claude/
+.venv/
+.env
+*.env
+!env.example
+config.toml
+results/
+*.db*
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
