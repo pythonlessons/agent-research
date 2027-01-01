@@ -17,7 +17,8 @@ Use neutral examples such as `https://gateway.example.com/api`. Tests use invent
 ## Git
 
 - **Merge policy:** `manual`
-- **Integration branch:** `main`
+- **Integration branch:** `develop`. Open pull requests into it.
+- **Release branch:** `main`. Only the owner promotes `develop` to `main`.
 
 ## Commands
 
