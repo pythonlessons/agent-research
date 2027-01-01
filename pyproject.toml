@@ -1,0 +1,28 @@
+[project]
+name = "agent-research"
+version = "0.1.0"
+description = "A service that runs Claude web research jobs"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "anthropic>=2.25,<3",
+    "jsonschema==4.26.0",
+    "pydantic>=2.14,<3",
+]
+
+[dependency-groups]
+dev = ["pytest>=9,<10", "ruff>=0.17,<0.18"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 140
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
