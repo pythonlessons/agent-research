@@ -1,6 +1,6 @@
 # Copy this file to config.toml. Put no secret in it.
 
-[profiles.main]
+[profiles.anthropic]
 # The service appends /v1/messages. The URL must be https and its host must resolve to public addresses only.
 base_url = "https://gateway.example.com/api"
 # The name of the environment variable that holds the key of this profile.
@@ -46,13 +46,21 @@ timeout_seconds = 3600
 workers = 2
 # The request and result content of a finished job is removed after this time.
 retention_days = 30
+# The Host and Origin values that `/mcp` accepts. A list here replaces the default list. See docs/mcp.md.
+# allowed_hosts = ["localhost:*", "127.0.0.1:*", "[::1]:*", "research-api:8000"]
+# allowed_origins = ["http://localhost:*", "http://127.0.0.1:*", "http://[::1]:*"]
 
 # One table for each client of the API. Without a caller, each request gets HTTP 401.
 # `python -m agent_research.cli token` prints a new token and its token_sha256 line. The file holds no token.
 # [callers.example]
 # token_sha256 = "PASTE_THE_HASH_FROM_THE_TOKEN_COMMAND"
-# profiles = ["main"]
+# profiles = ["anthropic"]
 # models = ["claude-sonnet-5-6"]
 # monthly_usd_cap = 50.00
 # max_usd_per_job = 3.00
 # requests_per_minute = 60
+# # Optional. The MCP tools use these values when a call gives none.
+# [callers.example.mcp_defaults]
+# profile = "anthropic"
+# model = "claude-sonnet-5-6"
+# max_usd = 1.00

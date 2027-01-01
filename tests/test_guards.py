@@ -98,7 +98,7 @@ def test_telemetry_stays_off_with_configured_providers(make_api, monkeypatch):
     monkeypatch.setattr(_asgi, "get_logger_provider", lambda: configured)
     # An application with the default settings would record.
     assert FastAPI()._native_telemetry.enabled()
-    assert not http.create_app(None)._native_telemetry.enabled()
+    assert not http.create_app(make_api().service)._native_telemetry.enabled()
 
 
 def test_mapping_of_exactly_one_mebibyte_is_accepted(make_api, job_data):

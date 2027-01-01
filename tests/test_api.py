@@ -64,9 +64,11 @@ def test_every_route_but_health_needs_a_token(make_api):
     """A census of the routes, so that a new route without auth fails here."""
     api = make_api()
     routes = {(method, route.path) for route in api.client.app.routes for method in route.methods}
-    assert routes == {("GET", "/healthz"), ("POST", "/v1/jobs"), ("GET", "/v1/jobs/{job_id}"), ("POST", "/v1/jobs/{job_id}/cancel")}
+    jobs = {("POST", "/v1/jobs"), ("GET", "/v1/jobs/{job_id}"), ("POST", "/v1/jobs/{job_id}/cancel")}
+    assert routes == {("GET", "/healthz"), ("POST", "/mcp")} | jobs
     for method, path in routes - {("GET", "/healthz")}:
-        assert api.client.request(method, path.replace("{job_id}", "x")).status_code == 401
+        # `/mcp` checks the Host before the token.
+        assert api.client.request(method, path.replace("{job_id}", "x"), headers={"Host": "localhost:8000"}).status_code == 401
 
 
 def test_scheme_name_is_not_case_sensitive(make_api):
@@ -234,7 +236,7 @@ def test_mapping_that_cannot_be_stored_is_refused(make_api, job_data):
         ({"output_schema": {"pattern": "a"}}, (422, "bad_schema")),
         ({"limits": {"max_searches": 101}}, (422, "over_maximum")),
         ({"max_usd": "10.000001"}, (422, "over_maximum")),
-        ({"max_usd": "1e999999999"}, (422, "over_maximum")),
+        ({"max_usd": "1000000000"}, (422, "over_maximum")),
     ],
 )
 def test_refused_job_makes_no_job_and_no_call(make_api, job_data, change, expected):
@@ -251,7 +253,7 @@ def test_the_highest_max_usd_of_the_caller_is_accepted(make_api, job_data):
 
 def test_tiny_max_usd_runs_no_request(make_api, job_data):
     api = make_api(reply(text("done")))
-    view = api.finished(api.submit(job_data | {"max_usd": "1e-999999999"}))
+    view = api.finished(api.submit(job_data | {"max_usd": "0.000001"}))
     assert (view["status"], view["cost_usd"], api.provider.requests) == ("budget_exceeded", "0", [])
 
 

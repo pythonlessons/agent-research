@@ -1,4 +1,7 @@
-"""The job service: every rule of the job API. A transport, for example HTTP, only calls `authenticate`, `submit`, `get` and `cancel`."""
+"""The job service: every rule of the job API.
+
+A transport, HTTP or MCP, only calls `authenticate`, `submit`, `submit_with_defaults`, `get` and `cancel`.
+"""
 
 import hashlib
 import json
@@ -20,7 +23,7 @@ import httpx2
 from pydantic import ValidationError
 
 from .auth import RateLimiter, find_caller
-from .config import Config
+from .config import Config, Server
 from .loop import prepare_job
 from .models import JobError, JobProgress, JobRefusedError, JobRequest, JobResult, JobStatus, JobView, describe_validation
 from .providers import Resolver, resolve_host
@@ -47,6 +50,8 @@ class ServiceError(Exception):
 class Submitted:
     id: str
     status: JobStatus
+    idempotency_key: str
+    max_usd: Decimal
     created: bool
 
 
@@ -78,10 +83,14 @@ def _digest(request: JobRequest) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def _submitted(row: sqlite3.Row, *, created: bool) -> Submitted:
+    return Submitted(row["id"], JobStatus(row["status"]), row["idempotency_key"], Decimal(row["reserved_usd"]), created)
+
+
 def _replay(row: sqlite3.Row, digest: str) -> Submitted:
     if row["request_hash"] != digest:
         raise ServiceError("idempotency_conflict", "The Idempotency-Key belongs to a job with another body.")
-    return Submitted(row["id"], JobStatus(row["status"]), created=False)
+    return _submitted(row, created=False)
 
 
 def _view(row: sqlite3.Row) -> JobView:
@@ -127,6 +136,10 @@ class Service:
         self._limiter = RateLimiter(clock)
         self._closed = threading.Event()
         self._purger = threading.Thread(target=self._purge_regularly, name="purge", daemon=True)
+
+    @property
+    def server_settings(self) -> Server:
+        return self._config.server
 
     def start(self) -> None:
         """Settle the jobs of the last run, purge old content and start the queued jobs."""
@@ -203,7 +216,19 @@ class Service:
             return _replay(row, digest)
         logger.info("job %s accepted: caller=%s body_chars=%d", row["id"], caller, len(stored))
         self._runner.enqueue(row["id"])
-        return Submitted(row["id"], JobStatus.QUEUED, created=True)
+        return _submitted(row, created=True)
+
+    def submit_with_defaults(self, caller: str, idempotency_key: object, fields: Mapping[str, Any]) -> Submitted:
+        """`submit` for a call that can leave out fields of the caller block `mcp_defaults`, and the idempotency key."""
+        if idempotency_key is None:
+            idempotency_key = uuid4().hex
+        elif not isinstance(idempotency_key, str):
+            raise ServiceError("invalid_request", "idempotency_key must be a string.")
+        given = {name: value for name, value in fields.items() if value is not None}
+        merged = self._config.callers[caller].mcp_defaults.model_dump(exclude_unset=True) | given
+        if missing := [name for name in ("profile", "model", "max_usd") if name not in merged]:
+            raise ServiceError("invalid_request", f"Give {', '.join(missing)}. The caller has no default for it.")
+        return self.submit(caller, idempotency_key, merged)
 
     def get(self, caller: str, job_id: str) -> JobView:
         return _found(self._store.get(caller, job_id))

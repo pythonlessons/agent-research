@@ -4,6 +4,7 @@
 `jsonschema` then validates the output.
 """
 
+import json
 import re
 from typing import Any
 
@@ -47,6 +48,11 @@ def _resolve(ref: str, root: dict[str, Any]) -> object:
 
 def check_schema(schema: dict[str, Any]) -> None:
     """Raise `SchemaError` for an invalid, unsupported, recursive or too large schema."""
+    try:
+        # A NaN or an infinite number cannot be sent, and a stored request would hold `null` in its place.
+        json.dumps(schema, allow_nan=False)
+    except ValueError:
+        raise SchemaError("output_schema holds a number that JSON cannot hold.") from None
     try:
         Draft202012Validator.check_schema(schema)
     except MetaSchemaError:

@@ -1,6 +1,6 @@
 # agent-research
 
-agent-research runs Claude web research jobs. It has an HTTP job API, and a command that runs one job from a file.
+agent-research runs Claude web research jobs. It has an HTTP job API, an MCP server, and a command that runs one job from a file.
 
 A caller writes the instructions and the output schema. Only the service keeps the provider key. No prompt is built into the service.
 
@@ -21,7 +21,7 @@ A small `job.json`:
 
 ```json
 {
-  "profile": "main",
+  "profile": "anthropic",
   "model": "claude-sonnet-5-6",
   "input": "Your research question.",
   "max_usd": "2.00"
@@ -116,6 +116,16 @@ The service removes the request, the scope and the result of a finished job afte
 
 Logs hold job ids, caller names, counts, lengths, statuses, costs and error codes. They hold no input, instructions, output, page text, token or key. The service writes no access log.
 
+## MCP server
+
+`serve` also answers MCP over Streamable HTTP at `/mcp`, with the same tokens, caps and rate limits. The tools are `research_start`, `research_status` and `research_cancel`. To add it to Claude Code:
+
+```bash
+claude mcp add --transport http --scope user research http://127.0.0.1:8000/mcp --header "Authorization: Bearer <token>"
+```
+
+The command stores the token as plain text. Read [docs/mcp.md](docs/mcp.md) first.
+
 ## Configuration
 
 The configuration is a TOML file with no secret in it. See `config.example.toml`.
@@ -126,10 +136,12 @@ The configuration is a TOML file with no secret in it. See `config.example.toml`
 | `prices.<model>` | `input`, `output`, `cache_write`, `cache_read` (USD per million tokens), `search_usd`, `headroom_usd` |
 | `defaults` | `max_searches`, `max_fetches`, `page_tokens`, `max_tokens`, `timeout_seconds` |
 | `maximums` | The same five fields. A job that asks for more gets a refusal and no provider call |
-| `server` | `data_dir`, `workers` (jobs at the same time, default 2, at most 32), `retention_days` (default 30) |
-| `callers.<name>` | `token_sha256`, `profiles`, `models`, `monthly_usd_cap`, `max_usd_per_job`, `requests_per_minute` |
+| `server` | `data_dir`, `workers` (jobs at the same time, default 2, at most 32), `retention_days` (default 30), `allowed_hosts` and `allowed_origins` of `/mcp` |
+| `callers.<name>` | `token_sha256`, `profiles`, `models`, `monthly_usd_cap`, `max_usd_per_job`, `requests_per_minute`, `mcp_defaults` |
 
-Each field of a caller is required. Two callers cannot have the same token. `requests_per_minute` counts each request of the caller in the last 60 seconds, also a read. A refused request does not count, and a restart clears the count.
+Each amount of USD is at most 1000000000, with at most 6 decimal places. `requests_per_minute` is at most 1000000. An integer field takes a TOML integer only, so `2.0` is refused.
+
+Each field of a caller is required, except `mcp_defaults`. Two callers cannot have the same token. `requests_per_minute` counts each request of the caller in the last 60 seconds, also a read. A request that gets 429 does not count. A restart clears the count.
 
 The base URL must use https. Its host must resolve to public addresses only. The service follows no redirect. It ignores the proxy variables of the environment.
 
@@ -140,7 +152,7 @@ The base URL must use https. Its host must resolve to public addresses only. The
 | `profile` | yes | A profile of the configuration |
 | `model` | yes | A model with a price in the configuration |
 | `input` | yes | The user message |
-| `max_usd` | yes | The run cap |
+| `max_usd` | yes | The run cap. Above 0, at most 1000000000, with at most 6 decimal places |
 | `instructions` | no | The system prompt |
 | `output_schema` | no | A JSON Schema object for the output. Without it, the output is free text |
 | `effort` | no | `low`, `medium` or `high` |
@@ -150,7 +162,7 @@ The base URL must use https. Its host must resolve to public addresses only. The
 
 The service rejects an unknown field.
 
-`output_schema` supports these keywords: `type`, `properties`, `required`, `additionalProperties`, `items`, `minItems`, `enum`, `const`, `anyOf`, `allOf`, `$ref`, `$defs` and `definitions`. It also accepts `title`, `description`, `default`, `examples`, `format` and `$schema`, which assert nothing. The service refuses another keyword and a recursive schema before any call. Only the root can hold `$schema`. With each `$ref` expanded, a schema can hold at most 2000 subschemas and 32 levels. A `$ref` name holds only letters, digits, `_`, `.` and `-`. It refuses `pattern`, because a hostile regex can run for a very long time after a paid request. The provider can refuse more than this, for example an object without `"additionalProperties": false`.
+`output_schema` supports these keywords: `type`, `properties`, `required`, `additionalProperties`, `items`, `minItems`, `enum`, `const`, `anyOf`, `allOf`, `$ref`, `$defs` and `definitions`. It also accepts `title`, `description`, `default`, `examples`, `format` and `$schema`, which assert nothing. The service refuses another keyword and a recursive schema before any call. Only the root can hold `$schema`. With each `$ref` expanded, a schema can hold at most 2000 subschemas and 32 levels. A `$ref` name holds only letters, digits, `_`, `.` and `-`. It refuses `pattern`, because a hostile regex can run for a very long time after a paid request. It refuses `NaN`, `Infinity` and a number that is too large for JSON. The provider can refuse more than this, for example an object without `"additionalProperties": false`.
 
 ## Result
 

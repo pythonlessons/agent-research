@@ -5,11 +5,24 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import AfterValidator, Field, ValidationError, model_validator
 
-from .models import JobRefusedError, JobRequest, Limits, Strict, describe_validation
+from .models import (
+    FROM_TOML,
+    MAX_USD,
+    USD_PLACES,
+    IntegerInToml,
+    JobRefusedError,
+    JobRequest,
+    LimitOverrides,
+    Limits,
+    Strict,
+    Usd,
+    describe_validation,
+)
 
-Money = Annotated[Decimal, Field(ge=0)]
+# An amount that can be zero. `decimal_places` accepts `0E-999999999`, so each zero becomes a plain `0`.
+Money = Annotated[Decimal, Field(ge=0, le=MAX_USD, decimal_places=USD_PLACES), AfterValidator(lambda value: value or Decimal(0))]
 
 
 class Profile(Strict):
@@ -25,7 +38,16 @@ class Price(Strict):
     cache_write: Money
     cache_read: Money
     search_usd: Money
-    headroom_usd: Annotated[Decimal, Field(gt=0)]
+    headroom_usd: Usd
+
+
+class McpDefaults(Strict):
+    """The job fields that an MCP call can leave out."""
+
+    profile: str | None = None
+    model: str | None = None
+    max_usd: Usd | None = None
+    limits: LimitOverrides = LimitOverrides()
 
 
 class Caller(Strict):
@@ -35,8 +57,9 @@ class Caller(Strict):
     profiles: list[str]
     models: list[str]
     monthly_usd_cap: Money
-    max_usd_per_job: Annotated[Decimal, Field(gt=0)]
-    requests_per_minute: Annotated[int, Field(ge=1)]
+    max_usd_per_job: Usd
+    requests_per_minute: Annotated[int, Field(ge=1, le=1_000_000), IntegerInToml]
+    mcp_defaults: McpDefaults = McpDefaults()
 
     def allows(self, request: JobRequest) -> bool:
         return request.profile in self.profiles and request.model in self.models
@@ -44,8 +67,12 @@ class Caller(Strict):
 
 class Server(Strict):
     data_dir: Annotated[str, Field(min_length=1)] | None = None
-    workers: Annotated[int, Field(ge=1, le=32)] = 2
-    retention_days: Annotated[int, Field(ge=1, le=3650)] = 30
+    workers: Annotated[int, Field(ge=1, le=32), IntegerInToml] = 2
+    retention_days: Annotated[int, Field(ge=1, le=3650), IntegerInToml] = 30
+    # `/mcp` accepts these `Host` and `Origin` values only. A `:*` entry matches each port.
+    # `research-api` is the name of the service on the container network of `compose.yaml`.
+    allowed_hosts: list[str] = ["localhost:*", "127.0.0.1:*", "[::1]:*", "research-api:8000"]
+    allowed_origins: list[str] = ["http://localhost:*", "http://127.0.0.1:*", "http://[::1]:*"]
 
 
 class Config(Strict):
@@ -66,8 +93,10 @@ class Config(Strict):
 
 def load_config(path: Path) -> Config:
     try:
-        return Config.model_validate(tomllib.loads(path.read_text(encoding="utf-8"), parse_float=Decimal))
+        data = tomllib.loads(path.read_text(encoding="utf-8"), parse_float=Decimal)
+        return Config.model_validate(data, context=FROM_TOML)
     except ValidationError as e:
         raise JobRefusedError("bad_config", f"The configuration is not valid: {describe_validation(e)}") from None
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+    # `ValueError` covers bad TOML, bad UTF-8 and an integer above the digit limit. A huge exponent raises `ArithmeticError`.
+    except (OSError, ValueError, ArithmeticError) as e:
         raise JobRefusedError("bad_config", f"The configuration cannot be read ({type(e).__name__}).") from None

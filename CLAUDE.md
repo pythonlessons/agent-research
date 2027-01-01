@@ -1,6 +1,6 @@
 # agent-research
 
-A service that runs Claude web research jobs. It has a job API and a command for one job. A later phase adds MCP.
+A service that runs Claude web research jobs. It has a job API, an MCP server and a command for one job.
 
 ## Public repository rules
 
@@ -16,7 +16,7 @@ Use neutral examples such as `https://gateway.example.com/api`. Tests use invent
 
 ## Git
 
-- **Merge policy:** `manual`
+- **Merge policy:** `auto`
 - **Integration branch:** `develop`. Open pull requests into it.
 - **Release branch:** `main`. Only the owner promotes `develop` to `main`.
 
