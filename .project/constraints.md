@@ -17,6 +17,7 @@
 12. The configuration holds only the SHA-256 of a caller token.
 13. `/mcp` checks `Host`, `Origin` and the bearer token before it reads a body.
 14. The caller name of an MCP call comes from its own request, never from a shared variable.
+15. Each number of a job request and of the configuration has bounds. An amount of USD uses `Usd` or `Money`.
 
 ## Major
 

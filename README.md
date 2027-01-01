@@ -139,7 +139,9 @@ The configuration is a TOML file with no secret in it. See `config.example.toml`
 | `server` | `data_dir`, `workers` (jobs at the same time, default 2, at most 32), `retention_days` (default 30), `allowed_hosts` and `allowed_origins` of `/mcp` |
 | `callers.<name>` | `token_sha256`, `profiles`, `models`, `monthly_usd_cap`, `max_usd_per_job`, `requests_per_minute`, `mcp_defaults` |
 
-Each field of a caller is required, except `mcp_defaults`. Two callers cannot have the same token. `requests_per_minute` counts each request of the caller in the last 60 seconds, also a read. A refused request does not count, and a restart clears the count.
+Each amount of USD is at most 1000000000, with at most 6 decimal places. `requests_per_minute` is at most 1000000. An integer field takes a TOML integer only, so `2.0` is refused.
+
+Each field of a caller is required, except `mcp_defaults`. Two callers cannot have the same token. `requests_per_minute` counts each request of the caller in the last 60 seconds, also a read. A request that gets 429 does not count. A restart clears the count.
 
 The base URL must use https. Its host must resolve to public addresses only. The service follows no redirect. It ignores the proxy variables of the environment.
 
@@ -150,7 +152,7 @@ The base URL must use https. Its host must resolve to public addresses only. The
 | `profile` | yes | A profile of the configuration |
 | `model` | yes | A model with a price in the configuration |
 | `input` | yes | The user message |
-| `max_usd` | yes | The run cap |
+| `max_usd` | yes | The run cap. Above 0, at most 1000000000, with at most 6 decimal places |
 | `instructions` | no | The system prompt |
 | `output_schema` | no | A JSON Schema object for the output. Without it, the output is free text |
 | `effort` | no | `low`, `medium` or `high` |
@@ -160,7 +162,7 @@ The base URL must use https. Its host must resolve to public addresses only. The
 
 The service rejects an unknown field.
 
-`output_schema` supports these keywords: `type`, `properties`, `required`, `additionalProperties`, `items`, `minItems`, `enum`, `const`, `anyOf`, `allOf`, `$ref`, `$defs` and `definitions`. It also accepts `title`, `description`, `default`, `examples`, `format` and `$schema`, which assert nothing. The service refuses another keyword and a recursive schema before any call. Only the root can hold `$schema`. With each `$ref` expanded, a schema can hold at most 2000 subschemas and 32 levels. A `$ref` name holds only letters, digits, `_`, `.` and `-`. It refuses `pattern`, because a hostile regex can run for a very long time after a paid request. The provider can refuse more than this, for example an object without `"additionalProperties": false`.
+`output_schema` supports these keywords: `type`, `properties`, `required`, `additionalProperties`, `items`, `minItems`, `enum`, `const`, `anyOf`, `allOf`, `$ref`, `$defs` and `definitions`. It also accepts `title`, `description`, `default`, `examples`, `format` and `$schema`, which assert nothing. The service refuses another keyword and a recursive schema before any call. Only the root can hold `$schema`. With each `$ref` expanded, a schema can hold at most 2000 subschemas and 32 levels. A `$ref` name holds only letters, digits, `_`, `.` and `-`. It refuses `pattern`, because a hostile regex can run for a very long time after a paid request. It refuses `NaN`, `Infinity` and a number that is too large for JSON. The provider can refuse more than this, for example an object without `"additionalProperties": false`.
 
 ## Result
 

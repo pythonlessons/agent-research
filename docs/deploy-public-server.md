@@ -93,7 +93,9 @@ Set the folder variable first.
 D="$HOME/agent-research-config"
 ```
 
-1. Remove the caller table of the token with `sudo nano "$D/config.toml"`. Do not make the container yet. The old token works until step 3.
+1. Remove each table of the caller with `sudo nano "$D/config.toml"`. These are `[callers.<name>]` and, if it exists, `[callers.<name>.mcp_defaults]`. Do not make the container yet. The old token works until step 3.
+
+   **WARNING:** If the defaults table stays, the service refuses the configuration and does not start.
 
    Check: `ls -ln "$D"` still shows the owner `10001` for `config.toml`.
 

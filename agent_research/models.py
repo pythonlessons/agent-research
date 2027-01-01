@@ -5,11 +5,37 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, PlainSerializer, ValidationError, field_serializer
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    JsonValue,
+    PlainSerializer,
+    ValidationError,
+    ValidationInfo,
+    field_serializer,
+)
 
-UseCount = Annotated[int, Field(ge=0, le=1000)]
-TokenCount = Annotated[int, Field(ge=1, le=10_000_000)]
-Seconds = Annotated[int, Field(ge=1, le=86_400)]
+# `load_config` passes this validation context.
+FROM_TOML = "toml"
+
+
+def _toml_integer(value: object, info: ValidationInfo) -> object:
+    # TOML has types. Converting a float such as `1e999999999` to `int` takes minutes, so it is refused before that.
+    if info.context == FROM_TOML and type(value) is not int:
+        raise ValueError("Input should be a valid integer")
+    return value
+
+
+IntegerInToml = BeforeValidator(_toml_integer)
+UseCount = Annotated[int, Field(ge=0, le=1000), IntegerInToml]
+TokenCount = Annotated[int, Field(ge=1, le=10_000_000), IntegerInToml]
+Seconds = Annotated[int, Field(ge=1, le=86_400), IntegerInToml]
+# The bounds keep each amount short as plain text. Without them, a value such as 1e-999999999 takes gigabytes to format.
+MAX_USD = Decimal(1_000_000_000)
+USD_PLACES = 6
+Usd = Annotated[Decimal, Field(gt=0, le=MAX_USD, decimal_places=USD_PLACES)]
 PlainDecimal = Annotated[Decimal, PlainSerializer(lambda value: f"{value:f}", return_type=str)]
 
 
@@ -59,7 +85,7 @@ class JobRequest(Strict):
     output_schema: dict[str, Any] | None = None
     effort: Literal["low", "medium", "high"] | None = None
     limits: LimitOverrides = LimitOverrides()
-    max_usd: Annotated[Decimal, Field(gt=0)]
+    max_usd: Usd
     blocked_domains: list[Annotated[str, Field(min_length=1)]] | None = None
     scope: str | None = None
 

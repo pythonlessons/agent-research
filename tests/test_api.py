@@ -236,7 +236,7 @@ def test_mapping_that_cannot_be_stored_is_refused(make_api, job_data):
         ({"output_schema": {"pattern": "a"}}, (422, "bad_schema")),
         ({"limits": {"max_searches": 101}}, (422, "over_maximum")),
         ({"max_usd": "10.000001"}, (422, "over_maximum")),
-        ({"max_usd": "1e999999999"}, (422, "over_maximum")),
+        ({"max_usd": "1000000000"}, (422, "over_maximum")),
     ],
 )
 def test_refused_job_makes_no_job_and_no_call(make_api, job_data, change, expected):
@@ -253,7 +253,7 @@ def test_the_highest_max_usd_of_the_caller_is_accepted(make_api, job_data):
 
 def test_tiny_max_usd_runs_no_request(make_api, job_data):
     api = make_api(reply(text("done")))
-    view = api.finished(api.submit(job_data | {"max_usd": "1e-999999999"}))
+    view = api.finished(api.submit(job_data | {"max_usd": "0.000001"}))
     assert (view["status"], view["cost_usd"], api.provider.requests) == ("budget_exceeded", "0", [])
 
 
