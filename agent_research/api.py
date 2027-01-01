@@ -1,4 +1,7 @@
-"""The HTTP layer: it reads requests, calls the service and writes errors. The rules are in `service.py`."""
+"""The HTTP layer: it reads requests, calls the service and writes errors. The rules are in `service.py`.
+
+The app also serves `/mcp`, so that both transports share one process, one lifespan and one error format.
+"""
 
 import logging
 from collections.abc import AsyncIterator
@@ -8,8 +11,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
+from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .auth import bearer_token
+from .mcp_api import MCP_PATH, McpEndpoint
 from .models import JobView
 from .service import MAX_BODY_BYTES, Service, ServiceError
 
@@ -72,11 +78,14 @@ async def _read_body(request: Request) -> bytes:
 
 
 def create_app(service: Service) -> FastAPI:
+    mcp = McpEndpoint(service)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         service.start()
         try:
-            yield
+            async with mcp.sessions.run():
+                yield
         finally:
             await run_in_threadpool(service.close)
 
@@ -104,8 +113,7 @@ def create_app(service: Service) -> FastAPI:
         return _error(error.status_code, code, str(error.detail), error.headers)
 
     def caller_of(request: Request) -> str:
-        scheme, _, token = request.headers.get("authorization", "").partition(" ")
-        return service.authenticate(token if scheme.lower() == "bearer" else None)
+        return service.authenticate(bearer_token(request.headers.get("authorization", "")))
 
     @app.get("/healthz")
     async def health() -> dict[str, str]:
@@ -126,4 +134,6 @@ def create_app(service: Service) -> FastAPI:
     def cancel(job_id: str, request: Request) -> JobView:
         return service.cancel(caller_of(request), job_id)
 
+    # A route and not a mount: `/mcp` is the one path, and a refusal of the service gets the error reply of this app.
+    app.router.routes.append(Route(MCP_PATH, mcp, methods=["POST"]))
     return app

@@ -21,6 +21,12 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def bearer_token(authorization: str) -> str | None:
+    """Return the token of an `Authorization` header value, or None when it is not a bearer value."""
+    scheme, _, token = authorization.partition(" ")
+    return token if scheme.lower() == "bearer" else None
+
+
 def find_caller(token: str, callers: Mapping[str, Caller]) -> str | None:
     """Return the name of the caller of ``token``. The loop compares every hash, so the time does not depend on the match."""
     if not (token and token.isascii()):

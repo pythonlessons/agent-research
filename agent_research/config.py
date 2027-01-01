@@ -7,7 +7,7 @@ from typing import Annotated
 
 from pydantic import Field, ValidationError, model_validator
 
-from .models import JobRefusedError, JobRequest, Limits, Strict, describe_validation
+from .models import JobRefusedError, JobRequest, LimitOverrides, Limits, Strict, describe_validation
 
 Money = Annotated[Decimal, Field(ge=0)]
 
@@ -28,6 +28,15 @@ class Price(Strict):
     headroom_usd: Annotated[Decimal, Field(gt=0)]
 
 
+class McpDefaults(Strict):
+    """The job fields that an MCP call can leave out."""
+
+    profile: str | None = None
+    model: str | None = None
+    max_usd: Annotated[Decimal, Field(gt=0)] | None = None
+    limits: LimitOverrides = LimitOverrides()
+
+
 class Caller(Strict):
     """One client of the job API. `token_sha256` is the SHA-256 of its token, so the file holds no token."""
 
@@ -37,6 +46,7 @@ class Caller(Strict):
     monthly_usd_cap: Money
     max_usd_per_job: Annotated[Decimal, Field(gt=0)]
     requests_per_minute: Annotated[int, Field(ge=1)]
+    mcp_defaults: McpDefaults = McpDefaults()
 
     def allows(self, request: JobRequest) -> bool:
         return request.profile in self.profiles and request.model in self.models
@@ -46,6 +56,10 @@ class Server(Strict):
     data_dir: Annotated[str, Field(min_length=1)] | None = None
     workers: Annotated[int, Field(ge=1, le=32)] = 2
     retention_days: Annotated[int, Field(ge=1, le=3650)] = 30
+    # `/mcp` accepts these `Host` and `Origin` values only. A `:*` entry matches each port.
+    # `research-api` is the name of the service on the container network of `compose.yaml`.
+    allowed_hosts: list[str] = ["localhost:*", "127.0.0.1:*", "[::1]:*", "research-api:8000"]
+    allowed_origins: list[str] = ["http://localhost:*", "http://127.0.0.1:*", "http://[::1]:*"]
 
 
 class Config(Strict):

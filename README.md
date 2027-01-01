@@ -1,6 +1,6 @@
 # agent-research
 
-agent-research runs Claude web research jobs. It has an HTTP job API, and a command that runs one job from a file.
+agent-research runs Claude web research jobs. It has an HTTP job API, an MCP server, and a command that runs one job from a file.
 
 A caller writes the instructions and the output schema. Only the service keeps the provider key. No prompt is built into the service.
 
@@ -21,7 +21,7 @@ A small `job.json`:
 
 ```json
 {
-  "profile": "main",
+  "profile": "anthropic",
   "model": "claude-sonnet-5-6",
   "input": "Your research question.",
   "max_usd": "2.00"
@@ -116,6 +116,16 @@ The service removes the request, the scope and the result of a finished job afte
 
 Logs hold job ids, caller names, counts, lengths, statuses, costs and error codes. They hold no input, instructions, output, page text, token or key. The service writes no access log.
 
+## MCP server
+
+`serve` also answers MCP over Streamable HTTP at `/mcp`, with the same tokens, caps and rate limits. The tools are `research_start`, `research_status` and `research_cancel`. To add it to Claude Code:
+
+```bash
+claude mcp add --transport http --scope user research http://127.0.0.1:8000/mcp --header "Authorization: Bearer <token>"
+```
+
+The command stores the token as plain text. Read [docs/mcp.md](docs/mcp.md) first.
+
 ## Configuration
 
 The configuration is a TOML file with no secret in it. See `config.example.toml`.
@@ -126,10 +136,10 @@ The configuration is a TOML file with no secret in it. See `config.example.toml`
 | `prices.<model>` | `input`, `output`, `cache_write`, `cache_read` (USD per million tokens), `search_usd`, `headroom_usd` |
 | `defaults` | `max_searches`, `max_fetches`, `page_tokens`, `max_tokens`, `timeout_seconds` |
 | `maximums` | The same five fields. A job that asks for more gets a refusal and no provider call |
-| `server` | `data_dir`, `workers` (jobs at the same time, default 2, at most 32), `retention_days` (default 30) |
-| `callers.<name>` | `token_sha256`, `profiles`, `models`, `monthly_usd_cap`, `max_usd_per_job`, `requests_per_minute` |
+| `server` | `data_dir`, `workers` (jobs at the same time, default 2, at most 32), `retention_days` (default 30), `allowed_hosts` and `allowed_origins` of `/mcp` |
+| `callers.<name>` | `token_sha256`, `profiles`, `models`, `monthly_usd_cap`, `max_usd_per_job`, `requests_per_minute`, `mcp_defaults` |
 
-Each field of a caller is required. Two callers cannot have the same token. `requests_per_minute` counts each request of the caller in the last 60 seconds, also a read. A refused request does not count, and a restart clears the count.
+Each field of a caller is required, except `mcp_defaults`. Two callers cannot have the same token. `requests_per_minute` counts each request of the caller in the last 60 seconds, also a read. A refused request does not count, and a restart clears the count.
 
 The base URL must use https. Its host must resolve to public addresses only. The service follows no redirect. It ignores the proxy variables of the environment.
 

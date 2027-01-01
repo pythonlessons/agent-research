@@ -64,9 +64,11 @@ def test_every_route_but_health_needs_a_token(make_api):
     """A census of the routes, so that a new route without auth fails here."""
     api = make_api()
     routes = {(method, route.path) for route in api.client.app.routes for method in route.methods}
-    assert routes == {("GET", "/healthz"), ("POST", "/v1/jobs"), ("GET", "/v1/jobs/{job_id}"), ("POST", "/v1/jobs/{job_id}/cancel")}
+    jobs = {("POST", "/v1/jobs"), ("GET", "/v1/jobs/{job_id}"), ("POST", "/v1/jobs/{job_id}/cancel")}
+    assert routes == {("GET", "/healthz"), ("POST", "/mcp")} | jobs
     for method, path in routes - {("GET", "/healthz")}:
-        assert api.client.request(method, path.replace("{job_id}", "x")).status_code == 401
+        # `/mcp` checks the Host before the token.
+        assert api.client.request(method, path.replace("{job_id}", "x"), headers={"Host": "localhost:8000"}).status_code == 401
 
 
 def test_scheme_name_is_not_case_sensitive(make_api):

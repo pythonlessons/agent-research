@@ -1,6 +1,6 @@
 # agent-research
 
-A service that runs Claude web research jobs. It has a job API and a command for one job. A later phase adds MCP.
+A service that runs Claude web research jobs. It has a job API, an MCP server and a command for one job.
 
 ## Public repository rules
 

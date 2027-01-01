@@ -1,6 +1,6 @@
 # Deploy on a public server
 
-Do all steps of [deploy-home.md](deploy-home.md) first. This page lists what public exposure adds.
+Do all steps of [deploy-home.md](deploy-home.md) first. This page lists what public exposure adds. For the MCP endpoint, also see [mcp.md](mcp.md#on-a-public-host).
 
 **WARNING:** The service speaks plain HTTP. Never publish it without TLS. Without TLS, each person on the path can read the tokens and the jobs.
 
